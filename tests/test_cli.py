@@ -1,0 +1,119 @@
+"""CLI tests with the network replaced by fixtures."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from fcf_screener.cli import main, parse_yields
+from fcf_screener.sec import SecConfigError, require_user_agent
+
+FIXTURE = Path(__file__).parent / "fixtures" / "bkng_like_facts.json"
+FACTS = json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+TICKERS_PAYLOAD = {
+    "0": {"cik_str": 1075531, "ticker": "BKNG", "title": "Booking Holdings Inc."},
+    "1": {"cik_str": 789019, "ticker": "MSFT", "title": "Microsoft Corp"},
+}
+
+YAHOO_PRICE = {
+    "chart": {
+        "result": [
+            {
+                "meta": {
+                    "regularMarketPrice": 150.50,
+                    "currency": "USD",
+                    "regularMarketTime": 1764882000,
+                }
+            }
+        ]
+    }
+}
+
+YAHOO_SPLITS = {
+    "chart": {
+        "result": [
+            {
+                "events": {
+                    "splits": {
+                        "1775482200": {
+                            "date": 1775482200,
+                            "numerator": 25.0,
+                            "denominator": 1.0,
+                        }
+                    }
+                }
+            }
+        ]
+    }
+}
+
+
+def _fake_get_json(url: str, user_agent: str = "", opener=None, retries: int = 3, timeout: int = 40):
+    if "company_tickers.json" in url:
+        return TICKERS_PAYLOAD
+    if "companyfacts" in url:
+        return FACTS
+    if "events=splits" in url:
+        return YAHOO_SPLITS
+    if "finance/chart" in url:
+        return YAHOO_PRICE
+    raise AssertionError(f"unexpected URL in offline test: {url}")
+
+
+def test_parse_yields_accepts_percent_points_only():
+    assert parse_yields("7,5.5,3.5") == [0.07, 0.055, 0.035]
+    with pytest.raises(Exception):
+        parse_yields("0.07")
+    with pytest.raises(Exception):
+        parse_yields("-1")
+    with pytest.raises(Exception):
+        parse_yields("")
+
+
+def test_require_user_agent_rejects_a_blank_value():
+    with pytest.raises(SecConfigError):
+        require_user_agent("")
+    assert require_user_agent("Your Name you@example.com") == "Your Name you@example.com"
+
+
+def test_cli_prints_table_and_writes_out_files(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SEC_USER_AGENT", "Your Name you@example.com")
+    monkeypatch.setattr("fcf_screener.cli.get_json", _fake_get_json)
+    monkeypatch.setattr("fcf_screener.sec.time.sleep", lambda _s: None)
+
+    out_dir = tmp_path / "reports"
+    code = main(["BKNG", "--out", str(out_dir)])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "BKNG" in captured.out
+    assert "5.77%" in captured.out
+    assert "25x" in captured.out
+    report = out_dir / "BKNG.md"
+    assert report.is_file()
+    text = report.read_text(encoding="utf-8")
+    assert "Booking Holdings Inc." in text
+    assert "8.68" in text
+    assert "wrote" in captured.err
+
+
+def test_cli_missing_user_agent_exits_2(monkeypatch, capsys):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    code = main(["BKNG"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "SEC_USER_AGENT" in captured.err
+    assert "Your Name you@example.com" in captured.err
+
+
+def test_cli_unknown_ticker_is_a_row_error(monkeypatch, capsys):
+    monkeypatch.setenv("SEC_USER_AGENT", "Your Name you@example.com")
+    monkeypatch.setattr("fcf_screener.cli.get_json", _fake_get_json)
+    monkeypatch.setattr("fcf_screener.sec.time.sleep", lambda _s: None)
+    code = main(["ZZZZ"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "ZZZZ" in captured.out
+    assert "no SEC CIK" in captured.out or "no SEC CIK" in captured.err

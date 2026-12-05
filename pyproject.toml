@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fcf-screener"
+version = "0.1.0"
+description = "Screen US stocks by free-cash-flow yield after stock-based compensation, with split-adjusted share counts."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "eerawalk" }]
+keywords = ["finance", "free-cash-flow", "sbc", "sec", "xbrl", "stock-split"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+]
+# Runtime dependencies: none. The library uses the Python standard library only.
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+fcf-screener = "fcf_screener.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/eerawalk/fcf-screener"
+Source = "https://github.com/eerawalk/fcf-screener"
+
+[tool.setuptools.packages.find]
+include = ["fcf_screener*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
