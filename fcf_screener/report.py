@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 from datetime import datetime, timezone
 
 from fcf_screener.compute import AnnualRow, Valuation
@@ -60,8 +63,9 @@ def summary_table(
         *extra,
         "Split adj.",
         "Shares YoY",
+        "Notes",
     ]
-    align = ["---"] + ["---:"] * (len(header) - 1)
+    align = ["---"] + ["---:"] * (len(header) - 2) + ["---"]
     lines = [
         "| " + " | ".join(header) + " |",
         "| " + " | ".join(align) + " |",
@@ -73,7 +77,7 @@ def summary_table(
             # discoverable if we put it under Split adj. and leave Shares YoY blank).
             cells = [ticker, "n/a", "n/a", "n/a", "n/a", "n/a"]
             cells += ["n/a"] * len(yields)
-            cells += [error or "error", "n/a"]
+            cells += [(error or "error").replace("|", "/"), "n/a", ""]
             lines.append("| " + " | ".join(cells) + " |")
             continue
         cells = [
@@ -88,6 +92,7 @@ def summary_table(
             cells.append(fmt_price(valuation.thresholds.get(y)))
         cells.append(valuation.split_note)
         cells.append(fmt_pct(valuation.shares_yoy, 1))
+        cells.append("; ".join(valuation.notes).replace("|", "/"))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -173,6 +178,8 @@ def ticker_markdown(
     lines.append(f"| Price at target yields | {'; '.join(thresh_bits) or 'n/a'} |")
     lines.append(f"| Split adjustment | {valuation.split_note} |")
     lines.append(f"| Diluted shares, year over year | {fmt_pct(valuation.shares_yoy, 1)} |")
+    if valuation.notes:
+        lines.append(f"| Notes | {'; '.join(valuation.notes)} |")
     if valuation.outstanding is not None:
         note = valuation.outstanding_note or "shares outstanding"
         lines.append(
@@ -226,3 +233,129 @@ def ticker_markdown(
         "",
     ]
     return "\n".join(lines)
+
+
+SORT_KEYS = ("ticker", "yield", "fcf_ttm", "sbc_ttm", "shares_yoy")
+
+
+def sort_rows(
+    rows: list[tuple[str, Valuation | None, str | None]],
+    sort: str | None,
+) -> list[tuple[str, Valuation | None, str | None]]:
+    """Sort collected rows; errors and missing values always go last.
+
+    Descending for yield and cash-flow figures (best first), ascending
+    for ticker and share-count change (largest buyback first).
+    """
+    if sort is None:
+        return list(rows)
+    if sort not in SORT_KEYS:
+        raise ValueError(f"unknown sort key: {sort}")
+    if sort == "ticker":
+        return sorted(rows, key=lambda r: r[0])
+
+    def value(row: tuple[str, Valuation | None, str | None]) -> float | None:
+        valuation = row[1]
+        if valuation is None or row[2]:
+            return None
+        if sort == "yield":
+            return valuation.yield_3y
+        if sort == "fcf_ttm":
+            return valuation.ttm.fcf
+        if sort == "sbc_ttm":
+            return valuation.ttm.sbc
+        return valuation.shares_yoy
+
+    descending = sort in ("yield", "fcf_ttm", "sbc_ttm")
+    present = [r for r in rows if value(r) is not None]
+    missing = [r for r in rows if value(r) is None]
+    present.sort(key=lambda r: value(r) or 0.0, reverse=descending)
+    return present + missing
+
+
+def _row_dict(
+    ticker: str,
+    valuation: Valuation | None,
+    error: str | None,
+    yields: list[float],
+) -> dict:
+    if valuation is None or error:
+        return {"ticker": ticker, "error": error or "error"}
+    return {
+        "ticker": ticker,
+        "price_usd": valuation.price,
+        "currency": valuation.currency,
+        "price_time": valuation.price_time,
+        "fcf_ttm_usd": valuation.ttm.fcf,
+        "sbc_ttm_usd": valuation.ttm.sbc,
+        "fcf_after_sbc_ttm_usd": valuation.ttm.fcf_after_sbc,
+        "ttm_end": valuation.ttm.end,
+        "fcf_after_sbc_ps_3y_usd": valuation.fcf_after_sbc_ps_3y,
+        "yield_3y": valuation.yield_3y,
+        "thresholds": [
+            {"yield": y, "price_usd": valuation.thresholds.get(y)} for y in yields
+        ],
+        "split_adj": valuation.split_note,
+        "shares_yoy": valuation.shares_yoy,
+        "notes": list(valuation.notes),
+        "error": None,
+    }
+
+
+def summary_json(
+    rows: list[tuple[str, Valuation | None, str | None]],
+    yields: list[float],
+) -> str:
+    """Machine-readable summary: one object per ticker."""
+    return json.dumps(
+        [_row_dict(t, v, e, yields) for t, v, e in rows], indent=2
+    ) + "\n"
+
+
+def summary_csv(
+    rows: list[tuple[str, Valuation | None, str | None]],
+    yields: list[float],
+) -> str:
+    """Flat CSV summary for spreadsheets and shell pipelines."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    threshold_cols = [
+        f"price_at_{y * 100:g}pct_usd".replace(".", "_") for y in yields
+    ]
+    writer.writerow(
+        [
+            "ticker",
+            "price_usd",
+            "fcf_ttm_usd",
+            "sbc_ttm_usd",
+            "fcf_after_sbc_ps_3y_usd",
+            "yield_3y",
+            *threshold_cols,
+            "split_adj",
+            "shares_yoy",
+            "notes",
+            "error",
+        ]
+    )
+    for ticker, valuation, error in rows:
+        if valuation is None or error:
+            writer.writerow(
+                [ticker] + [""] * (5 + len(yields)) + ["", "", "", error or "error"]
+            )
+            continue
+        writer.writerow(
+            [
+                ticker,
+                valuation.price,
+                valuation.ttm.fcf,
+                valuation.ttm.sbc,
+                valuation.fcf_after_sbc_ps_3y,
+                valuation.yield_3y,
+                *[valuation.thresholds.get(y) for y in yields],
+                valuation.split_note,
+                valuation.shares_yoy,
+                "; ".join(valuation.notes),
+                "",
+            ]
+        )
+    return buffer.getvalue()

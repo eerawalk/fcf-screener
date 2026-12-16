@@ -1,0 +1,23 @@
+name: Feature request
+description: A new flag, data source, or output the screener should support
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: The screening workflow that is painful today, not just the feature name.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed interface
+      description: Example command line and output, if you have one in mind. Remember the zero-runtime-dependency rule.
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: This uses only public data and the Python standard library
+        - label: I am willing to help test it with an offline fixture

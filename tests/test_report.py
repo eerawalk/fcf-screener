@@ -80,3 +80,34 @@ def test_ticker_markdown_lists_annual_rows_and_disclaimer():
     assert "x25 split" in text
     assert "Yahoo Finance chart v8" in text
     assert "SEC EDGAR" in text
+
+
+def test_sort_rows_orders_and_puts_errors_last():
+    from fcf_screener.compute import TtmWindow, Valuation
+    from fcf_screener.report import sort_rows, summary_csv, summary_json
+    import json as _json
+
+    def val(yield_3y, fcf):
+        return Valuation(
+            price=100.0, currency="USD", price_time=None,
+            ttm=TtmWindow(end="2025-12-31", fcf=fcf, sbc=1.0,
+                          fcf_after_sbc=fcf - 1, description=None),
+            fcf_after_sbc_ps_3y=5.0, yield_3y=yield_3y,
+            thresholds={0.07: 71.4}, shares_yoy=-0.01, splits=[],
+            split_note="none", outstanding=None, outstanding_note=None,
+            years=[], notes=["SIC 6021: Financial"],
+        )
+
+    rows = [("AAA", val(0.03, 10.0), None), ("BBB", val(0.09, 5.0), None),
+            ("ZZZ", None, "no SEC CIK")]
+    assert [r[0] for r in sort_rows(rows, "yield")] == ["BBB", "AAA", "ZZZ"]
+    assert [r[0] for r in sort_rows(rows, "fcf_ttm")] == ["AAA", "BBB", "ZZZ"]
+    assert [r[0] for r in sort_rows(rows, "ticker")] == ["AAA", "BBB", "ZZZ"]
+    assert [r[0] for r in sort_rows(rows, None)] == ["AAA", "BBB", "ZZZ"]
+
+    csv_text = summary_csv(rows, [0.07])
+    assert "SIC 6021: Financial" in csv_text
+    assert csv_text.strip().splitlines()[-1].endswith("no SEC CIK")
+    payload = _json.loads(summary_json(rows, [0.07]))
+    assert payload[0]["notes"] == ["SIC 6021: Financial"]
+    assert payload[2] == {"ticker": "ZZZ", "error": "no SEC CIK"}

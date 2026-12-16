@@ -196,3 +196,17 @@ def test_annual_facts_accept_annual_forms_and_amendments():
     ]
     yearly = annual_facts(facts)
     assert [f["val"] for f in yearly] == [10, 20, 30]
+
+
+def test_issuer_notes_flag_financial_sic_and_multi_class():
+    from fcf_screener.sec import issuer_notes
+
+    bank = issuer_notes(
+        {"sic": "6021", "sicDescription": "National Commercial Banks", "tickers": ["JPM"]},
+        "JPM",
+    )
+    assert len(bank) == 1 and "SIC 6021: Financial" in bank[0]
+    multi = issuer_notes({"sic": "7372", "tickers": ["GOOG", "GOOGL"]}, "GOOGL")
+    assert multi == ["multi-class CIK, also covers GOOG"]
+    assert issuer_notes({"sic": "4700", "tickers": ["BKNG"]}, "BKNG") == []
+    assert issuer_notes({}, "BKNG") == []

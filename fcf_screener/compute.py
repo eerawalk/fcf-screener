@@ -85,6 +85,9 @@ class Valuation:
     # False when the split fetch failed: no factor was inferred and the
     # per-share yield is withheld rather than computed on a guessed base.
     splits_known: bool = True
+    # Human-readable warnings (financial-sector SIC, shared multi-class
+    # CIK, unverified metadata). Empty means nothing to flag.
+    notes: list[str] = field(default_factory=list)
 
 
 def _clean_factor(factor: float) -> float:
@@ -318,6 +321,7 @@ def value_screener(
     splits: Sequence[SplitEvent],
     yields: Sequence[float] = DEFAULT_YIELDS,
     splits_known: bool = True,
+    notes: Sequence[str] = (),
 ) -> Valuation:
     """Compute the split-adjusted 3-year FCF-after-SBC yield and thresholds.
 
@@ -351,5 +355,6 @@ def value_screener(
         outstanding_note=financials.get("outstanding_note"),
         years=rows,
         splits_known=splits_known,
+        notes=list(notes),
     )
 

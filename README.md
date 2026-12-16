@@ -57,7 +57,21 @@ Choose different yield hurdles (values are percentage points; `7` means 7%):
 python -m fcf_screener BKNG --yields 8,6,4
 ```
 
-The summary table columns are: price, FCF trailing-twelve-months (TTM), SBC TTM, 3-year average of FCF after SBC per split-adjusted diluted share, the resulting yield, the price at each target yield, the split adjustment, and the year-over-year change in diluted shares (a negative figure is a net reduction).
+Screen a watchlist file (one ticker per line, `#` comments ignored), sort
+the result, and export it for a spreadsheet or another tool:
+
+```bash
+python -m fcf_screener --file watchlist.txt --sort yield --format csv > screen.csv
+python -m fcf_screener BKNG MSFT GOOGL --format json --sort yield
+```
+
+SEC responses are cached on disk for 24 hours by default
+(`~/.cache/fcf-screener`; `--cache-ttl HOURS`, `--cache-dir DIR`,
+`--no-cache` to bypass), and SEC requests are throttled to 8 per second,
+below the SEC fair-access ceiling. Yahoo prices and split events are always
+fetched live.
+
+The summary table columns are: price, FCF trailing-twelve-months (TTM), SBC TTM, 3-year average of FCF after SBC per split-adjusted diluted share, the resulting yield, the price at each target yield, the split adjustment, the year-over-year change in diluted shares (a negative figure is a net reduction), and notes flagging financial-sector SIC codes (6000-6999) and multi-class CIKs.
 
 ## Example (live run, 2026-12-05)
 
@@ -79,6 +93,7 @@ BKNG in this run matches the split case above: without the 25:1 adjustment the y
 - **FCF after SBC** = FCF minus stock-based compensation.
 - **TTM** = last reported fiscal year, plus year-to-date in the latest 10-Q, minus year-to-date for the same period a year earlier. Capex and SBC are used only when they share that same window.
 - **Split adjustment.** Yahoo `events=splits` are applied to a fiscal year's diluted share count when the split date is after that 10-K's filing date. If a successful Yahoo fetch returns no events, a fallback infers a split from a greater-than-1.8x jump in shares (including versus current shares outstanding). Prefer the Yahoo events: buybacks after a split can make the fallback round to the wrong integer. If the split fetch itself fails, that ticker is reported as an error instead of guessing a factor.
+- **Warnings.** The issuer's SIC code and ticker list come from SEC submissions metadata. Financials (SIC 6000-6999) and multi-class CIKs (for example GOOG / GOOGL sharing one CIK) are flagged in the `Notes` column instead of being left to the limitations section.
 - **Yield** = 3-year average of FCF after SBC per (adjusted) diluted share, divided by the latest USD price. Target prices are that average divided by each hurdle (default 7%, 5.5%, 3.5%).
 
 ## Tests
