@@ -7,6 +7,7 @@ import pytest
 from fcf_screener.compute import (
     AnnualRow,
     SplitEvent,
+    adjust_rows,
     apply_split_fallback,
     apply_splits,
     price_thresholds,
@@ -241,3 +242,46 @@ def test_value_screener_skips_yield_when_currency_is_not_usd():
     assert valuation.fcf_after_sbc_ps_3y is not None
     assert valuation.yield_3y is None
     assert valuation.thresholds == {}
+
+
+def test_unknown_splits_never_infer_a_factor_from_the_share_jump():
+    # Outstanding is 25x the last 10-K count, which the fallback would read
+    # as a 25:1 split. With the split fetch failed, that guess is forbidden.
+    adjusted = adjust_rows(
+        BKNG_YEARS,
+        splits=[],
+        outstanding=32_640_000 * 25,
+        splits_known=False,
+    )
+    assert [row.split_factor for row in adjusted] == [1.0, 1.0, 1.0]
+
+
+def test_value_screener_withholds_yield_when_split_fetch_failed():
+    financials = {
+        "series": {
+            "revenue": None,
+            "net_income": None,
+            "ocf": {"annual": [{"end": y.end, "val": y.ocf} for y in BKNG_YEARS]},
+            "capex": {"annual": [{"end": y.end, "val": y.capex} for y in BKNG_YEARS]},
+            "sbc": {"annual": [{"end": y.end, "val": y.sbc} for y in BKNG_YEARS]},
+        },
+        "ttm": {},
+        "diluted": {y.end: y.diluted_shares for y in BKNG_YEARS},
+        "diluted_filed": {y.end: y.filed for y in BKNG_YEARS},
+        "outstanding": 32_640_000 * 25,
+    }
+    valuation = value_screener(
+        financials,
+        price=BKNG_PRICE,
+        currency="USD",
+        price_time=None,
+        splits=[],
+        splits_known=False,
+    )
+    assert valuation.splits_known is False
+    assert valuation.split_note == "unknown (split fetch failed)"
+    assert "inferred" not in valuation.split_note
+    assert valuation.fcf_after_sbc_ps_3y is None
+    assert valuation.yield_3y is None
+    assert valuation.thresholds == {}
+    assert valuation.shares_yoy is None

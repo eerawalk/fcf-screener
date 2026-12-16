@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,17 +7,17 @@ name = "fcf-screener"
 version = "0.1.0"
 description = "Screen US stocks by free-cash-flow yield after stock-based compensation, with split-adjusted share counts."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "eerawalk" }]
 keywords = ["finance", "free-cash-flow", "sbc", "sec", "xbrl", "stock-split"]
 classifiers = [
     "Development Status :: 4 - Beta",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Office/Business :: Financial :: Investment",
     "Intended Audience :: Developers",
     "Intended Audience :: Financial and Insurance Industry",

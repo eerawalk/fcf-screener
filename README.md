@@ -78,7 +78,7 @@ BKNG in this run matches the split case above: without the 25:1 adjustment the y
 - **FCF** = operating cash flow minus capital expenditure.
 - **FCF after SBC** = FCF minus stock-based compensation.
 - **TTM** = last reported fiscal year, plus year-to-date in the latest 10-Q, minus year-to-date for the same period a year earlier. Capex and SBC are used only when they share that same window.
-- **Split adjustment.** Yahoo `events=splits` are applied to a fiscal year's diluted share count when the split date is after that 10-K's filing date. If Yahoo returns no events, a fallback infers a split from a greater-than-1.8x jump in shares (including versus current shares outstanding). Prefer the Yahoo events: buybacks after a split can make the fallback round to the wrong integer.
+- **Split adjustment.** Yahoo `events=splits` are applied to a fiscal year's diluted share count when the split date is after that 10-K's filing date. If a successful Yahoo fetch returns no events, a fallback infers a split from a greater-than-1.8x jump in shares (including versus current shares outstanding). Prefer the Yahoo events: buybacks after a split can make the fallback round to the wrong integer. If the split fetch itself fails, that ticker is reported as an error instead of guessing a factor.
 - **Yield** = 3-year average of FCF after SBC per (adjusted) diluted share, divided by the latest USD price. Target prices are that average divided by each hurdle (default 7%, 5.5%, 3.5%).
 
 ## Tests
@@ -90,7 +90,7 @@ pip install pytest
 pytest
 ```
 
-A GitHub Actions workflow runs the same suite on Python 3.10 and 3.12.
+A GitHub Actions workflow runs the same suite on Python 3.10, 3.12 and 3.13.
 
 ## Limitations
 

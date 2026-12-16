@@ -105,9 +105,22 @@ def duration_days(fact: dict[str, Any]) -> int | None:
     return (_as_date(end) - _as_date(start)).days
 
 
+ANNUAL_FORMS = ("10-K", "20-F", "40-F")
+
+
 def _accepted_form(fact: dict[str, Any]) -> bool:
     form = str(fact.get("form") or "")
     return form.startswith(("10-K", "10-Q", "20-F", "40-F"))
+
+
+def _is_annual_form(fact: dict[str, Any]) -> bool:
+    """True only for annual reports (including ``/A`` amendments).
+
+    A 10-Q can carry a 12-month comparative fact; that is not a fiscal
+    year and must never be treated as one.
+    """
+    form = str(fact.get("form") or "")
+    return form in ANNUAL_FORMS or form.removesuffix("/A") in ANNUAL_FORMS
 
 
 def facts_for(companyfacts: dict[str, Any], concept: str, unit: str) -> list[dict[str, Any]]:
@@ -151,9 +164,15 @@ def facts_for(companyfacts: dict[str, Any], concept: str, unit: str) -> list[dic
 
 
 def annual_facts(facts: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep one ~12-month fact per period end (latest filing wins)."""
+    """Keep one ~12-month annual-report fact per period end (latest wins).
+
+    Only ``10-K`` / ``20-F`` / ``40-F`` facts count (amendments included);
+    a 12-month comparative fact from a ``10-Q`` is ignored.
+    """
     by_end: dict[str, dict[str, Any]] = {}
     for fact in facts:
+        if not _is_annual_form(fact):
+            continue
         days = duration_days(fact)
         if days is None or not 350 <= days <= 380:
             continue

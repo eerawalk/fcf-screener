@@ -82,6 +82,9 @@ class Valuation:
     outstanding: float | None
     outstanding_note: str | None
     years: list[AnnualRow]
+    # False when the split fetch failed: no factor was inferred and the
+    # per-share yield is withheld rather than computed on a guessed base.
+    splits_known: bool = True
 
 
 def _clean_factor(factor: float) -> float:
@@ -167,8 +170,17 @@ def adjust_rows(
     rows: Sequence[AnnualRow],
     splits: Sequence[SplitEvent],
     outstanding: float | None = None,
+    splits_known: bool = True,
 ) -> list[AnnualRow]:
-    """Apply Yahoo splits when present, otherwise the share-count fallback."""
+    """Apply Yahoo splits when present, otherwise the share-count fallback.
+
+    The inferred fallback is only for a successful fetch that reported no
+    split events. When ``splits_known`` is False (the fetch failed), rows
+    are returned unadjusted: an inferred factor would be a guess presented
+    as a fact.
+    """
+    if not splits_known:
+        return apply_splits(rows, [])
     if splits:
         return apply_splits(rows, splits)
     return apply_split_fallback(rows, outstanding)
@@ -238,8 +250,14 @@ def ttm_window(ttm: dict[str, dict[str, Any] | None] | None) -> TtmWindow:
     )
 
 
-def split_note(rows: Sequence[AnnualRow], splits: Sequence[SplitEvent]) -> str:
+def split_note(
+    rows: Sequence[AnnualRow],
+    splits: Sequence[SplitEvent],
+    splits_known: bool = True,
+) -> str:
     """Short label for the summary table, or 'none' when nothing was applied."""
+    if not splits_known:
+        return "unknown (split fetch failed)"
     applied = [r for r in rows if abs(r.split_factor - 1.0) > 1e-6]
     if not applied:
         return "none"
@@ -299,11 +317,20 @@ def value_screener(
     price_time: str | None,
     splits: Sequence[SplitEvent],
     yields: Sequence[float] = DEFAULT_YIELDS,
+    splits_known: bool = True,
 ) -> Valuation:
-    """Compute the split-adjusted 3-year FCF-after-SBC yield and thresholds."""
+    """Compute the split-adjusted 3-year FCF-after-SBC yield and thresholds.
+
+    With ``splits_known=False`` the split history could not be fetched, so
+    no factor is inferred and the per-share average, yield, thresholds and
+    share-count change are withheld (``None`` / empty) instead of being
+    computed on a possibly pre-split share base.
+    """
     raw_rows = build_annual_rows(financials)
-    rows = adjust_rows(raw_rows, splits, financials.get("outstanding"))
-    ps3 = three_year_avg_ps(rows)
+    rows = adjust_rows(
+        raw_rows, splits, financials.get("outstanding"), splits_known=splits_known
+    )
+    ps3 = three_year_avg_ps(rows) if splits_known else None
     y3 = None
     thresholds: dict[float, float] = {}
     if ps3 is not None and price and currency == "USD":
@@ -317,11 +344,12 @@ def value_screener(
         fcf_after_sbc_ps_3y=ps3,
         yield_3y=y3,
         thresholds=thresholds,
-        shares_yoy=shares_yoy(rows),
+        shares_yoy=shares_yoy(rows) if splits_known else None,
         splits=list(splits),
-        split_note=split_note(rows, splits),
+        split_note=split_note(rows, splits, splits_known=splits_known),
         outstanding=financials.get("outstanding"),
         outstanding_note=financials.get("outstanding_note"),
         years=rows,
+        splits_known=splits_known,
     )
 
