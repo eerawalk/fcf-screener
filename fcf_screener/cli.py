@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import math
+import re
 import sys
 from pathlib import Path
 
@@ -32,6 +34,8 @@ def parse_yields(text: str) -> list[float]:
             value = float(part)
         except ValueError as exc:
             raise argparse.ArgumentTypeError(f"not a number: {part}") from exc
+        if not math.isfinite(value):
+            raise argparse.ArgumentTypeError(f"yield must be a finite number: {part}")
         if value <= 0:
             raise argparse.ArgumentTypeError(f"yield must be positive: {part}")
         # Values such as 7 mean 7%. Values already in decimal form (0.07) are
@@ -43,6 +47,23 @@ def parse_yields(text: str) -> list[float]:
             )
         out.append(value / 100.0)
     return out
+
+
+def report_path(out_dir: Path, ticker: str) -> Path:
+    """Path of the per-ticker report inside ``out_dir``.
+
+    Ticker text is user input, so anything that is not a plain filename
+    character (path separators included) is replaced, and leading dots are
+    stripped. A ticker such as ``../../etc/passwd`` therefore still lands
+    as one ``.md`` file directly inside ``out_dir``.
+    """
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", ticker.strip()).strip("._")
+    if not name:
+        raise ValueError(f"cannot build a report filename from ticker {ticker!r}")
+    path = out_dir / f"{name}.md"
+    if path.parent != out_dir:
+        raise ValueError(f"cannot build a report filename from ticker {ticker!r}")
+    return path
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,7 +109,14 @@ def screen_ticker(
         price, currency, price_time = fetch_price(symbol, get_json)
     except Exception as exc:
         raise RuntimeError(f"could not fetch a Yahoo price for {symbol}: {exc}") from exc
-    splits = fetch_splits(symbol, get_json)
+    try:
+        splits = fetch_splits(symbol, get_json)
+    except Exception as exc:
+        # Unknown split history is not "no splits": fail this ticker
+        # cleanly instead of printing an inferred split factor.
+        raise RuntimeError(
+            f"could not fetch split history for {symbol}: {exc}"
+        ) from exc
     financials["cik"] = cik
     return (
         value_screener(financials, price, currency, price_time, splits),
@@ -107,6 +135,13 @@ def main(argv: list[str] | None = None) -> int:
     tickers = [t.strip().upper() for t in args.tickers if t.strip()]
     if not tickers:
         print("error: provide at least one ticker", file=sys.stderr)
+        return 2
+
+    if args.out is not None and args.out.exists() and not args.out.is_dir():
+        print(
+            f"error: --out {args.out} is an existing file, not a directory",
+            file=sys.stderr,
+        )
         return 2
 
     try:
@@ -129,7 +164,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.out is not None:
-        args.out.mkdir(parents=True, exist_ok=True)
+        try:
+            args.out.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            print(
+                f"error: could not create --out directory {args.out}: {exc}",
+                file=sys.stderr,
+            )
+            return 2
 
     yields: list[float] = list(args.yields) if args.yields else list(DEFAULT_YIELDS)
     collected: list[tuple[str, Valuation | None, str | None]] = []
@@ -146,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
                 valuation.price_time,
                 valuation.splits,
                 yields=yields,
+                splits_known=valuation.splits_known,
             )
             collected.append((ticker, valuation, None))
             details[ticker] = (valuation, financials)
@@ -167,7 +210,11 @@ def main(argv: list[str] | None = None) -> int:
                 concepts_used=financials.get("concepts_used"),
                 yields=yields,
             )
-            path = args.out / f"{ticker}.md"
+            try:
+                path = report_path(args.out, ticker)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
             path.write_text(text, encoding="utf-8")
             print(f"wrote {path}", file=sys.stderr)
 

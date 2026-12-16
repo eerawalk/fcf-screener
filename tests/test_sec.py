@@ -161,3 +161,38 @@ def test_stale_cover_page_falls_back_to_diluted_quarter():
     value, note = shares_outstanding(facts)
     assert value == 50_000_000
     assert note is not None and "stale" in note
+
+
+def _annual_fact(form, end, val, filed):
+    year = int(end[:4])
+    return {
+        "start": f"{year}-01-01",
+        "end": end,
+        "val": val,
+        "form": form,
+        "filed": filed,
+        "accn": f"{form}-{end}-{filed}",
+    }
+
+
+def test_annual_facts_ignore_a_12_month_10q_comparative():
+    facts = [
+        _annual_fact("10-K", "2024-12-31", 100, "2025-02-01"),
+        # Same 12-month span, filed later, but from a 10-Q comparative
+        # column: it must not become (or overwrite) a fiscal year.
+        _annual_fact("10-Q", "2024-12-31", 999, "2025-11-01"),
+        _annual_fact("10-Q", "2025-12-31", 888, "2026-02-01"),
+    ]
+    yearly = annual_facts(facts)
+    assert [(f["end"], f["val"]) for f in yearly] == [("2024-12-31", 100)]
+
+
+def test_annual_facts_accept_annual_forms_and_amendments():
+    facts = [
+        _annual_fact("10-K/A", "2023-12-31", 10, "2024-03-01"),
+        _annual_fact("20-F", "2024-12-31", 20, "2025-03-01"),
+        _annual_fact("40-F", "2025-12-31", 30, "2026-03-01"),
+        _annual_fact("6-K", "2025-12-31", 999, "2026-04-01"),
+    ]
+    yearly = annual_facts(facts)
+    assert [f["val"] for f in yearly] == [10, 20, 30]

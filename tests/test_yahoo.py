@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fcf_screener.yahoo import fetch_price, fetch_splits
+import pytest
+
+from fcf_screener.yahoo import YahooError, fetch_price, fetch_splits
 
 # 1775482200 is the Yahoo event timestamp for the BKNG 25:1 split (2026-04-06).
 SPLIT_EPOCH = 1775482200
@@ -57,5 +59,45 @@ def test_fetch_price_reads_meta():
     assert stamp is not None and "UTC" in stamp
 
 
-def test_fetch_splits_returns_empty_on_a_broken_payload():
-    assert fetch_splits("BKNG", lambda url, user_agent="": {}) == []
+def test_fetch_splits_confirmed_no_splits_returns_empty():
+    # A successful fetch with no split events is "confirmed none", which is
+    # the only case allowed to return an empty list.
+    for result in ({}, {"events": {}}, {"events": {"splits": {}}}):
+        payload = {"chart": {"result": [result], "error": None}}
+        assert fetch_splits("BKNG", lambda url, user_agent="": payload) == []
+
+
+def test_fetch_splits_raises_on_a_broken_payload():
+    with pytest.raises(YahooError):
+        fetch_splits("BKNG", lambda url, user_agent="": {})
+
+
+def test_fetch_splits_raises_on_network_failure():
+    def getter(url: str, user_agent: str = ""):
+        raise OSError("connection reset")
+
+    with pytest.raises(YahooError, match="could not fetch split history"):
+        fetch_splits("BKNG", getter)
+
+
+def test_fetch_splits_raises_on_chart_error():
+    payload = {
+        "chart": {
+            "result": None,
+            "error": {"code": "Not Found", "description": "No data found"},
+        }
+    }
+    with pytest.raises(YahooError):
+        fetch_splits("BKNG", lambda url, user_agent="": payload)
+
+
+def test_fetch_splits_raises_on_a_malformed_event():
+    payload = {
+        "chart": {
+            "result": [
+                {"events": {"splits": {"1": {"date": SPLIT_EPOCH, "numerator": 25.0}}}}
+            ]
+        }
+    }
+    with pytest.raises(YahooError, match="malformed split event"):
+        fetch_splits("BKNG", lambda url, user_agent="": payload)

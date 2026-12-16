@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from fcf_screener.cli import main, parse_yields
+from fcf_screener.cli import main, parse_yields, report_path
 from fcf_screener.sec import SecConfigError, require_user_agent
 
 FIXTURE = Path(__file__).parent / "fixtures" / "bkng_like_facts.json"
@@ -117,3 +117,50 @@ def test_cli_unknown_ticker_is_a_row_error(monkeypatch, capsys):
     assert code == 1
     assert "ZZZZ" in captured.out
     assert "no SEC CIK" in captured.out or "no SEC CIK" in captured.err
+
+
+def test_parse_yields_rejects_non_finite_values():
+    for text in ("nan", "inf", "-inf", "7,nan", "Infinity"):
+        with pytest.raises(Exception):
+            parse_yields(text)
+
+
+def test_report_path_sanitizes_ticker_and_blocks_traversal(tmp_path):
+    assert report_path(tmp_path, "BKNG") == tmp_path / "BKNG.md"
+    assert report_path(tmp_path, "BRK/B") == tmp_path / "BRK_B.md"
+    traversal = report_path(tmp_path, "../../etc/passwd")
+    assert traversal.parent == tmp_path
+    assert traversal.name.endswith(".md")
+    assert "/" not in traversal.name
+    with pytest.raises(ValueError):
+        report_path(tmp_path, "../..")
+
+
+def test_cli_out_pointing_to_an_existing_file_is_a_clean_error(tmp_path, capsys):
+    existing = tmp_path / "reports"
+    existing.write_text("not a directory", encoding="utf-8")
+    code = main(["BKNG", "--out", str(existing)])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "--out" in captured.err
+    assert "existing file" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_cli_split_fetch_failure_is_an_error_not_an_inferred_factor(
+    monkeypatch, capsys
+):
+    def failing_splits(url, user_agent="", opener=None, retries=3, timeout=40):
+        if "events=splits" in url:
+            raise OSError("connection reset")
+        return _fake_get_json(url, user_agent=user_agent)
+
+    monkeypatch.setenv("SEC_USER_AGENT", "Your Name you@example.com")
+    monkeypatch.setattr("fcf_screener.cli.get_json", failing_splits)
+    monkeypatch.setattr("fcf_screener.sec.time.sleep", lambda _s: None)
+    code = main(["BKNG"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "could not fetch split history" in captured.err
+    assert "inferred" not in captured.out
+    assert "25x" not in captured.out
