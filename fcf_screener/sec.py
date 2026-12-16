@@ -11,6 +11,7 @@ JsonGetter = Callable[..., Any]
 
 COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 
 # Concepts tried in order. A later tag may fill a year that the primary tag
 # dropped when the filer changed its XBRL mapping.
@@ -343,3 +344,35 @@ def parse_financials(companyfacts: dict[str, Any]) -> dict[str, Any] | None:
             name: (s["concept"] if s else None) for name, s in series_map.items()
         },
     }
+
+
+def fetch_submissions(cik: int, get_json: JsonGetter, user_agent: str) -> dict[str, Any]:
+    """Download the SEC submissions metadata for one CIK (SIC, tickers)."""
+    time.sleep(0.15)
+    return get_json(SUBMISSIONS_URL.format(cik=cik), user_agent=user_agent)
+
+
+def issuer_notes(payload: dict[str, Any], symbol: str) -> list[str]:
+    """Warnings from submissions metadata: financial SIC, multi-class CIK.
+
+    FCF after SBC is misleading for banks and insurers (SIC 6000-6999),
+    where operating cash flow mixes with balance-sheet items. A CIK that
+    covers several tickers (for example GOOG and GOOGL) means share counts
+    are shared across classes and must be read with that in mind.
+    """
+    notes: list[str] = []
+    sic_raw = str(payload.get("sic") or "").strip()
+    if sic_raw.isdigit() and 6000 <= int(sic_raw) <= 6999:
+        description = str(payload.get("sicDescription") or "").strip()
+        label = f"SIC {sic_raw}: Financial"
+        if description:
+            label += f" ({description})"
+        label += " - FCF after SBC can mislead for financials"
+        notes.append(label)
+    tickers = [str(t).upper() for t in (payload.get("tickers") or []) if t]
+    others = [t for t in tickers if t != symbol.upper()]
+    if others:
+        notes.append(
+            "multi-class CIK, also covers " + ", ".join(sorted(others))
+        )
+    return notes

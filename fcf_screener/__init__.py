@@ -1,6 +1,6 @@
 """Screen US stocks by free-cash-flow yield after stock-based compensation."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from fcf_screener.compute import (
     AnnualRow,

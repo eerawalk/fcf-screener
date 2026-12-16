@@ -4,10 +4,10 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
-| < 0.1 | No |
+| 0.2.x | Yes |
+| < 0.2 | No |
 
-Security fixes are applied to the latest 0.1.x release. There is no
+Security fixes are applied to the latest 0.2.x release. There is no
 long-term support branch.
 
 ## Reporting a vulnerability

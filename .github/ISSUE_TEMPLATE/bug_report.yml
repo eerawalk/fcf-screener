@@ -1,0 +1,30 @@
+name: Bug report
+description: Something computes, parses, or prints incorrectly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you ran and the output you got. Remove anything private; tickers and public filings are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `python -m fcf_screener --version`, plus your Python version
+    validations:
+      required: true
+  - type: checkboxes
+    id: offline
+    attributes:
+      label: Reproduction
+      options:
+        - label: I can reproduce this offline (fixture or fake data), or the filing/ticker above is enough to reproduce it
